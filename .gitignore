@@ -1,0 +1,14 @@
+__pycache__/
+*.py[cod]
+.venv/
+.env
+.cache/
+cache/
+weights/
+outputs/
+*.npz
+*.sqlite
+*.tmp
+*.safetensors
+*.pt
+*.pth
