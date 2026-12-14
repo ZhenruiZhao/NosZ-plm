@@ -47,23 +47,23 @@ python predict_nosz.py --input examples/sample_input.faa --output predictions.ts
 | Field | Meaning |
 | --- | --- |
 | `seq_id`, `length` | FASTA ID and length after removal of a terminal stop. |
-| `raw_score` | Linear SVM decision score, useful for ranking. The program does **not** apply an independently configured raw-score cutoff. |
+| `raw_score` | Linear SVM decision score. The default decision boundary is `0`: positive scores favor the NosZ-candidate class and negative scores favor the non-NosZ class. Higher scores indicate higher priority for review; assess candidates using conserved sites and biological context. The program assigns `tier` from `calibrated_prob`, rather than an independently configured raw-score cutoff. |
 | `calibrated_prob` | Sigmoid-calibrated score for sampled annotation-derived proxy labels; not a probability of biochemical activity. |
 | `tier` | Assigned from `calibrated_prob` using the thresholds summarized below. |
 | `flags` | Semicolon-separated input and domain-of-applicability flags listed below. |
 | `novelty_review` | Geometric review flag, **not** a new-clade assignment or a separate classifier. |
 | `cladeI_cos`, `cladeII_cos`, `cladeIII_cos` | Optional cosine similarities to the respective `cladeI`, `cladeII` and `cladeIII` positive reference prototypes. Each prototype is a normalized mean of normalized reference embeddings; the largest cosine does not assign a clade. |
 
-| `tier` | Approximate rule on `calibrated_prob` |
-| --- | --- |
-| `high_score` | `>= 0.4430` |
-| `exploratory` | `>= 3.657e-4` and `< 0.4430` |
-| `low_score` | `< 3.657e-4` |
-| `invalid` | Empty or unsupported input; score fields are empty. |
+| `tier` | Exact rule on `calibrated_prob` | Equivalent `raw_score` reference (rounded) |
+| --- | --- | --- |
+| `high_score` | `>= 0.4430408410069678` | `>= 0.0406` |
+| `exploratory` | `>= 0.0003656675160107154` and `< 0.4430408410069678` | `>= -0.7969` and `< 0.0406` |
+| `low_score` | `< 0.0003656675160107154` | `< -0.7969` |
+| `invalid` | Empty or unsupported input; score fields are empty. | No score |
 
 `novelty_review = 1` when `tier = high_score` and the maximum of the three prototype cosines is below approximately `0.9656`. Otherwise it is 0, including invalid records; 0 for an invalid record does not mean it was assessed. All possible `flags` are `terminal_stop_removed`, `ambiguous_BJOU_to_X`, `outside_training_length_range` and `windowed_embedding`; an empty value means none was set.
 
-Thresholds shown here are rounded for readability. The exact tier thresholds are in [assets/config.json](assets/config.json); the exact novelty threshold is stored in `assets/model.joblib`. Near a boundary, use the program’s `tier` and `novelty_review` output rather than the rounded values.
+The `raw_score` values are reference cutoffs calculated by inverting the stored sigmoid calibrator and rounded to four decimals. The SVM boundary at zero and the screening tier thresholds serve different purposes. The exact probability thresholds are in [assets/config.json](assets/config.json); the exact novelty threshold is stored in `assets/model.joblib`. Near a boundary, use the program's `tier` and `novelty_review` output rather than rounded reference values.
 
 ### Actual example output
 
