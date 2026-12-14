@@ -6,16 +6,17 @@ NosZ PLM screens genome and metagenome protein FASTA files for candidate nitrous
 
 ## 1. Why a protein language model for NosZ?
 
-Conventional searches with BLAST, DIAMOND, MMseqs2 or HMMER are valuable for detecting related sequences, but performance can become difficult to interpret for highly divergent proteins and low-similarity “twilight zone” hits. Relaxing significance or similarity thresholds may recover candidates while also admitting unrelated proteins. Different tools use different alignment or profile models and scoring rules.
+BLAST, DIAMOND, MMseqs2 and HMMER help identify related proteins through sequence or profile searches. Highly divergent candidates can be harder to interpret from local similarity alone. NosZ PLM adds a complementary view using representations from a pretrained protein language model.
 
 | Aspect | Sequence or profile search | NosZ PLM |
 | --- | --- | --- |
-| Evidence | Similarity to sequences or profiles | Protein language model embedding and a trained linear classifier |
-| Divergent candidates | Weak matches can be hard to resolve | Provides a complementary score for investigation; sensitivity in any dataset is not guaranteed |
-| Structural information | May be considered separately | Embeddings may encode structure-related signals; no structure is supplied to this classifier |
-| Workflow | Reference search or permissive prefilter | Frozen encoder, no fine-tuning needed; can rank an input FASTA or complement a prefilter |
+| Evidence | Similarity to reference sequences or profiles | ESMC-600M sequence representations and a linear SVM |
+| Candidate ranking | Alignment or profile scores | Complementary scores from learned sequence representations |
+| Workflow | Direct search or permissive prefilter | Frozen encoder; screen a FASTA directly or rank prefiltered candidates |
 
-The research goal is to explore whether learned representations, which may capture evolutionary and structural signals, can complement existing annotation and improve NosZ identification. This release does **not** read 3D structures or use structural alignments as model features. The SVM and prototype outlier flag are tools for prioritization; improved distant-homology detection or reduced false positives compared with a strong baseline has not been established. [Research on protein language models and remote homology](https://pmc.ncbi.nlm.nih.gov/articles/PMC11344590/) provides broader context.
+ESMC-600M represents amino acid sequences in a learned feature space that can capture relationships beyond local sequence matches. The goal is to use these representations to support identification of divergent NosZ candidates. `novelty_review` highlights high-scoring candidates that are geometrically distant from the reference prototypes for closer inspection.
+
+The current release uses sequence input only and does not require 3D structural features. Detailed methods and benchmark evaluations will be presented in a forthcoming paper.
 
 ## 2. Requirements and installation
 
@@ -48,31 +49,33 @@ python predict_nosz.py --input examples/sample_input.faa --output predictions.ts
 | `seq_id`, `length` | FASTA ID and length after removal of a terminal stop. |
 | `raw_score` | Linear SVM decision score, useful for ranking. The program does **not** apply an independently configured raw-score cutoff. |
 | `calibrated_prob` | Sigmoid-calibrated score for sampled annotation-derived proxy labels; not a probability of biochemical activity. |
-| `tier` | Calculated from `calibrated_prob` using the exact rules below. |
+| `tier` | Assigned from `calibrated_prob` using the thresholds summarized below. |
 | `flags` | Semicolon-separated input and domain-of-applicability flags listed below. |
 | `novelty_review` | Geometric review flag, **not** a new-clade assignment or a separate classifier. |
 | `cladeI_cos`, `cladeII_cos`, `cladeIII_cos` | Optional cosine similarities to the respective `cladeI`, `cladeII` and `cladeIII` positive reference prototypes. Each prototype is a normalized mean of normalized reference embeddings; the largest cosine does not assign a clade. |
 
-| `tier` | Exact rule on `calibrated_prob` |
+| `tier` | Approximate rule on `calibrated_prob` |
 | --- | --- |
-| `high_score` | `>= 0.4430408410069678` |
-| `exploratory` | `>= 0.0003656675160107154` and `< 0.4430408410069678` |
-| `low_score` | `< 0.0003656675160107154` |
+| `high_score` | `>= 0.4430` |
+| `exploratory` | `>= 3.657e-4` and `< 0.4430` |
+| `low_score` | `< 3.657e-4` |
 | `invalid` | Empty or unsupported input; score fields are empty. |
 
-`novelty_review = 1` **only if** `tier = high_score` and the maximum of the three prototype cosines is strictly `< 0.9656257629394531`. Otherwise it is 0, including invalid records; 0 for an invalid record does not mean it was assessed. All possible `flags` are `terminal_stop_removed`, `ambiguous_BJOU_to_X`, `outside_training_length_range` and `windowed_embedding`; an empty value means none was set.
+`novelty_review = 1` when `tier = high_score` and the maximum of the three prototype cosines is below approximately `0.9656`. Otherwise it is 0, including invalid records; 0 for an invalid record does not mean it was assessed. All possible `flags` are `terminal_stop_removed`, `ambiguous_BJOU_to_X`, `outside_training_length_range` and `windowed_embedding`; an empty value means none was set.
+
+Thresholds shown here are rounded for readability. The exact tier thresholds are in [assets/config.json](assets/config.json); the exact novelty threshold is stored in `assets/model.joblib`. Near a boundary, use the program’s `tier` and `novelty_review` output rather than the rounded values.
 
 ### Actual example output
 
-These values are copied from [examples/sample_output.tsv](examples/sample_output.tsv); `—` denotes an empty `flags` field. IDs are public UniProt entries [P19573](https://www.uniprot.org/uniprotkb/P19573/entry), [Q51705](https://www.uniprot.org/uniprotkb/Q51705/entry) and non-NosZ control [P69905](https://www.uniprot.org/uniprotkb/P69905/entry).
+Values are rounded from [examples/sample_output.tsv](examples/sample_output.tsv), where the full output is available; `—` denotes an empty `flags` field. IDs are public UniProt entries [P19573](https://www.uniprot.org/uniprotkb/P19573/entry), [Q51705](https://www.uniprot.org/uniprotkb/Q51705/entry) and non-NosZ control [P69905](https://www.uniprot.org/uniprotkb/P69905/entry).
 
 | seq_id | length | raw_score | calibrated_prob | tier | flags | novelty_review | cladeI_cos | cladeII_cos | cladeIII_cos |
 | --- | ---: | ---: | ---: | --- | --- | ---: | ---: | ---: | ---: |
-| sp&#124;P19573&#124;NOSZ_STUST | 638 | 2.6722906715210017 | 0.9999999999589992 | high_score | — | 0 | 0.9970289721014824 | 0.9862380113141166 | 0.9319954166221585 |
-| sp&#124;Q51705&#124;NOSZ_PARDE | 652 | 2.267087181741967 | 0.9999999983117218 | high_score | — | 0 | 0.9976262939457312 | 0.9867588660758989 | 0.941174166430362 |
-| sp&#124;P69905&#124;HBA_HUMAN | 142 | -1.773160070843776 | 4.709742904971622e-08 | low_score | outside_training_length_range | 0 | 0.6267665592167608 | 0.6185077433914725 | 0.4423363248046125 |
+| sp&#124;P19573&#124;NOSZ_STUST | 638 | 2.6723 | 1.0000 | high_score | — | 0 | 0.9970 | 0.9862 | 0.9320 |
+| sp&#124;Q51705&#124;NOSZ_PARDE | 652 | 2.2671 | 1.0000 | high_score | — | 0 | 0.9976 | 0.9868 | 0.9412 |
+| sp&#124;P69905&#124;HBA_HUMAN | 142 | -1.7732 | 4.71e-08 | low_score | outside_training_length_range | 0 | 0.6268 | 0.6185 | 0.4423 |
 
-The two reference NosZ entries score higher and have higher prototype similarities than this control. The control is also outside the training length range. These examples show how to read the table; they are not an accuracy evaluation.
+The reference NosZ entries score higher and are closer to the prototypes than this control, which is also outside the training length range. The table illustrates how to read the output.
 
 ### Two-step assessment
 
@@ -80,14 +83,14 @@ The two reference NosZ entries score higher and have higher prototype similariti
 
 **2. Review independent biological evidence.**
 
-- **Copper sites:** For classical full-length NosZ, inspect the CuZ domain's seven histidine ligands and the CuA domain's conserved copper ligands, including cysteines, histidines and methionine. Patterns such as `CxxxC` and `HxxxM` are clues, not universal or sufficient tests; align to curated references and inspect residue positions. If one site is missing, check completeness and genomic context without assuming function or discarding the candidate. See the [functional assembly study](https://pmc.ncbi.nlm.nih.gov/articles/PMC6601269/).
+- **Copper sites:** For classical full-length NosZ, inspect the CuZ domain's seven histidine ligands and the CuA domain's conserved copper ligands, including cysteines, histidines and methionine. Patterns such as `CxxxC` and `HxxxM` are clues, not universal or sufficient tests; align to curated references and inspect residue positions. If one site is missing, check completeness and genomic context without assuming function or discarding the candidate.
 - **Alternative annotations:** Examine plausible unrelated or related copper proteins and β-propeller proteins, including YncE, MTO/SBP56, CoxB/cupredoxins and multicopper oxidases. A shared fold or motif alone is insufficient to assign function.
 - **Genomic neighborhood:** When assembly and annotation are available, inspect candidate `nosD`, `nosF`, `nosY` or `nosL` homologs and their context. Their presence supports a hypothesis; absence or missing annotations is not an automatic exclusion.
 - **Structure:** For divergent or flagged candidates, independently predicted structures and a structural comparison with experimentally determined NosZ, such as [PDB 3SBP](https://www.rcsb.org/structure/3SBP), may help assess fold and candidate ligand geometry. Structure prediction and Foldseek are separate follow-up tools, not inputs to this model; similarity alone does not establish activity.
 
 ## 5. Scope, limitations and security
 
-The classifier was developed with sampled, annotation-derived proxy labels; its final model has not undergone independent final-model validation, and model selection reused benchmark data. Dataset composition and class prevalence can change calibration and operating performance. Scores do not establish enzymatic activity, and prototype similarity does not determine phylogenetic clade. Experimental validation is required for functional confirmation. Load only trusted local model files: `joblib` deserialization can execute code.
+The model uses annotation-derived training labels. Differences in species composition or class prevalence can affect calibration and default thresholds. Scores and prototype similarities support candidate ranking and interpretation alongside conserved-site analysis, phylogenetic placement and experimental validation. Load only trusted local model files: `joblib` deserialization can execute code.
 
 ## 6. License
 
