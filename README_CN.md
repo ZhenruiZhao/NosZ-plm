@@ -47,23 +47,23 @@ python predict_nosz.py --input examples/sample_input.faa --output predictions.ts
 | 字段 | 含义 |
 | --- | --- |
 | `seq_id`、`length` | FASTA ID，以及去除末尾终止符后的长度。 |
-| `raw_score` | 线性 SVM 判别分数，可用于排序；程序**没有**独立配置 raw-score 截断值。 |
+| `raw_score` | 线性 SVM 判别分数，默认决策边界为 `0`：正分倾向 NosZ 候选类别，负分倾向非 NosZ 类别；分数越高，复核优先级越高。该分数用于候选判定和排序，仍需结合保守位点与生物学上下文核查。程序依据 `calibrated_prob` 分配 `tier`，没有独立配置原始分数截断值。 |
 | `calibrated_prob` | 基于抽样注释代理标签校准的 sigmoid 分数，并非生化活性概率。 |
 | `tier` | 根据 `calibrated_prob` 按下表所示阈值分层。 |
 | `flags` | 以下列出的输入处理与适用范围标记，多个标记以分号分隔。 |
 | `novelty_review` | 几何离群复核标记，**不是**新分支判定或独立分类器。 |
 | `cladeI_cos`、`cladeII_cos`、`cladeIII_cos` | 可选列，分别为与 `cladeI`、`cladeII`、`cladeIII` 阳性参考原型的余弦相似度。每个原型是先归一化参考表征、求均值后再归一化得到；最大余弦值不能直接指定分支。 |
 
-| `tier` | 对 `calibrated_prob` 的近似规则 |
-| --- | --- |
-| `high_score` | `>= 0.4430` |
-| `exploratory` | `>= 3.657e-4` 且 `< 0.4430` |
-| `low_score` | `< 3.657e-4` |
-| `invalid` | 空序列或包含不支持的字符；分数列为空。 |
+| `tier` | 对 `calibrated_prob` 的精确规则 | 等效 `raw_score` 参考值（四舍五入） |
+| --- | --- | --- |
+| `high_score` | `>= 0.4430408410069678` | `>= 0.0406` |
+| `exploratory` | `>= 0.0003656675160107154` 且 `< 0.4430408410069678` | `>= -0.7969` 且 `< 0.0406` |
+| `low_score` | `< 0.0003656675160107154` | `< -0.7969` |
+| `invalid` | 空序列或包含不支持的字符；分数列为空。 | 无分数 |
 
 当 `tier = high_score` 且三个原型余弦相似度的最大值低于约 `0.9656` 时，`novelty_review = 1`；否则为 0，包含无效记录，因此无效记录的 0 不表示已经评估。`flags` 所有可能的标记为 `terminal_stop_removed`、`ambiguous_BJOU_to_X`、`outside_training_length_range`、`windowed_embedding`；空值表示没有触发标记。
 
-此处阈值经过四舍五入，便于阅读。精确分层阈值见 [assets/config.json](assets/config.json)，精确的离群阈值存于 `assets/model.joblib`。接近边界时，请以程序输出的 `tier` 和 `novelty_review` 为准。
+表中的 `raw_score` 参考值由保存的 sigmoid 校准器反算，并四舍五入至四位小数。SVM 的零点边界和筛选分层阈值用途不同。精确概率阈值见 [assets/config.json](assets/config.json)，精确的离群阈值存于 `assets/model.joblib`。接近边界时，请以程序输出的 `tier` 和 `novelty_review` 为准。
 
 ### 实际示例输出
 
